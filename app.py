@@ -1,6 +1,5 @@
 import numpy as np
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import pulp
 import streamlit as st
@@ -31,12 +30,80 @@ price = np.where((hours >= 18) & (hours < 22), 10.0, 7.0)
 # ---------- EV data ----------
 rng = np.random.default_rng(42)
 arrive = rng.integers(7, 16, n_evs)
+depart = arrive + rng.integers(3, 8, n_evs)
+need = rng.integers(8, 21, n_evs)
 evs = pd.DataFrame({
-    "EV": [f"EV{i+1}" for i in range(n_evs)],
-    "Arrive": arrive,
-    "Depart": arrive + rng.integers(3, 8, n_evs),
-    "Need_kWh": rng.integers(8, 21, n_evs),
+    "Arrive": arrive.astype(float),
+    "Depart": depart.astype(float),
+    "Capacity_kWh": 40.0,
+    "Charge_%": 100 - need * 2.5,
 })
+cols = list(evs.columns)
+
+# ---------- Upload your own data ----------
+file = st.sidebar.file_uploader("Upload EV data (CSV)", type="csv")
+if file:
+    evs = pd.read_csv(file)
+    if not set(cols).issubset(evs.columns):
+        st.error(f"CSV needs these columns: {', '.join(cols)}")
+        st.stop()
+    evs = evs[cols].apply(pd.to_numeric, errors="coerce").reset_index(drop=True)
+
+# Car names are automatic: Car 1, Car 2, ...
+evs.insert(0, "EV", [f"Car {i+1}" for i in range(len(evs))])
+
+# ---------- Edit cars ----------
+st.subheader("Enter your cars")
+# label, minimum, maximum, step
+FIELDS = {
+    "Arrive": ("Arrival time (hour)", 0.0, 23.5, 0.5),
+    "Depart": ("Departure time (hour)", 0.5, 24.0, 0.5),
+    "Capacity_kWh": ("Battery capacity (kWh)", 1.0, 200.0, 1.0),
+    "Charge_%": ("Current charge (%)", 0.0, 100.0, 1.0),
+}
+
+# Keep edited values; reload only when the car count or CSV changes
+source = file.file_id if file else n_evs
+if st.session_state.get("source") != source:
+    cars = evs.dropna().reset_index(drop=True)
+    for col, (_, low, high, _) in FIELDS.items():
+        cars[col] = cars[col].astype(float).clip(low, high)
+    st.session_state.cars = cars
+    st.session_state.source = source
+cars = st.session_state.cars
+if cars.empty:
+    st.error("CSV mein koi valid car nahi hai.")
+    st.stop()
+
+def save(key, col, i):
+    st.session_state.cars.at[i, col] = st.session_state[key]
+
+i = st.selectbox("Select car", list(cars.index), format_func=lambda k: cars.at[k, "EV"])
+
+for col, (label, low, high, step) in FIELDS.items():
+    slide_key, type_key = f"slide_{col}", f"type_{col}"
+    st.session_state[slide_key] = st.session_state[type_key] = float(cars.at[i, col])
+    left, right = st.columns([3, 1])
+    left.slider(label, low, high, step=step, key=slide_key,
+                on_change=save, args=(slide_key, col, i))
+    right.number_input("Or type", low, high, step=step, key=type_key,
+                       on_change=save, args=(type_key, col, i))
+
+st.caption("All cars")
+st.dataframe(cars, hide_index=True)
+evs = cars.copy()
+
+evs = evs.dropna()
+evs["Need_kWh"] = evs["Capacity_kWh"] * (100 - evs["Charge_%"]) / 100
+bad = evs["Depart"] <= evs["Arrive"]
+if bad.any():
+    st.warning("Skip hui cars (Depart, Arrive ke baad hona chahiye): " + ", ".join(evs.loc[bad, "EV"]))
+evs = evs[~bad & (evs["Need_kWh"] > 0)]
+evs = evs[["EV", "Arrive", "Depart", "Need_kWh"]].reset_index(drop=True)
+n_evs = len(evs)
+if n_evs == 0:
+    st.error("Kam se kam ek valid car daalo.")
+    st.stop()
 
 # ---------- Urgent EV button ----------
 if "urgent" not in st.session_state:
@@ -146,10 +213,18 @@ fig.update_layout(xaxis_title="Hour of day", yaxis_title="kW")
 st.plotly_chart(fig)
 
 st.subheader("Charging timeline")
-for name, power in [("FCFS", fcfs_power), ("Priority MILP", milp_power)]:
-    st.plotly_chart(px.imshow(power, x=hours, y=evs["EV"], aspect="auto",
-                              labels={"x": "Hour of day", "y": "Car", "color": "kW"},
-                              title=name))
+st.caption("A coloured bar means the car is charging. Blue = FCFS, orange = MILP.")
+fig = go.Figure()
+for name, power, colour in [("FCFS", fcfs_power, "#1f77b4"), ("MILP", milp_power, "#ff7f0e")]:
+    car_row, slot = np.nonzero(power > 0.01)
+    fig.add_bar(name=name, orientation="h", marker_color=colour,
+                y=evs["EV"].to_numpy()[car_row], x=np.full(len(slot), DT), base=hours[slot],
+                customdata=np.column_stack([hours[slot], power[car_row, slot]]),
+                hovertemplate="%{y}<br>Hour %{customdata[0]}<br>%{customdata[1]:.1f} kW")
+fig.update_layout(barmode="group", template="plotly_white", height=150 + 50 * n_evs,
+                  xaxis=dict(title="Hour of day", range=[evs["Arrive"].min(), evs["Depart"].max()], dtick=1),
+                  yaxis=dict(categoryorder="array", categoryarray=list(evs["EV"]), autorange="reversed"))
+st.plotly_chart(fig, theme=None)
 
 if st.session_state.urgent:
     st.subheader("Urgent EV result")

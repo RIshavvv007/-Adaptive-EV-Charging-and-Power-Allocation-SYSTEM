@@ -3,6 +3,19 @@ import pandas as pd
 import plotly.graph_objects as go
 import pulp
 import streamlit as st
+import io
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.platypus import (
+    SimpleDocTemplate, Paragraph, Spacer,
+    Table, TableStyle, Image
+)
 
 st.set_page_config(page_title="IDT PROJECT", layout="wide")
 st.title(" Adaptive EV Charging and Power Allocation SYSTEM")
@@ -233,7 +246,6 @@ if st.session_state.urgent:
         st.write(f"{name}: {got:.1f} of 20 kWh delivered before 3 pm")
 
 # ---------- Download Simulation Report ----------
-import io
 
 report = io.BytesIO()
 
@@ -259,4 +271,173 @@ st.download_button(
     data=report.getvalue(),
     file_name="EV_Charging_Report.xlsx",
     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
+
+
+# ---------- PDF REPORT GENERATION ----------
+
+def generate_pdf_report():
+
+    buffer = io.BytesIO()
+
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=35,
+        leftMargin=35,
+        topMargin=35,
+        bottomMargin=35
+    )
+
+    styles = getSampleStyleSheet()
+    story = []
+
+    # Project heading
+    story.append(Paragraph(
+        "ADAPTIVE EV CHARGING AND POWER ALLOCATION SYSTEM",
+        styles["Title"]
+    ))
+
+    story.append(Paragraph(
+        "Simulation Performance Report | SDG 7: Clean Energy",
+        styles["Normal"]
+    ))
+
+    story.append(Spacer(1, 20))
+
+    # Simulation settings
+    story.append(Paragraph("1. Simulation Configuration", styles["Heading2"]))
+
+    settings = [
+        ["Parameter", "Value"],
+        ["Number of EVs", str(n_evs)],
+        ["Number of Chargers", str(chargers)],
+        ["Solar Panel Size", f"{solar_peak} kW"],
+        ["Grid Limit", f"{grid_limit} kW"],
+        ["Weather", weather]
+    ]
+
+    table = Table(settings, colWidths=[220, 220])
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("PADDING", (0, 0), (-1, -1), 7),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+         [colors.whitesmoke, colors.white])
+    ]))
+
+    story.append(table)
+    story.append(Spacer(1, 20))
+
+    # FCFS vs MILP results
+    story.append(Paragraph("2. Performance Comparison", styles["Heading2"]))
+
+    comparison = [["Metric", "FCFS", "Priority MILP"]]
+
+    for key in f:
+        comparison.append([
+            key,
+            str(f[key]),
+            str(m[key])
+        ])
+
+    table = Table(comparison, colWidths=[190, 125, 125])
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("PADDING", (0, 0), (-1, -1), 6),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+         [colors.whitesmoke, colors.white])
+    ]))
+
+    story.append(table)
+    story.append(Spacer(1, 20))
+
+    # EV-wise charging details
+    story.append(Paragraph("3. EV-wise Energy Delivery", styles["Heading2"]))
+
+    ev_table = [[
+        "EV",
+        "Required (kWh)",
+        "FCFS (kWh)",
+        "MILP (kWh)"
+    ]]
+
+    fcfs_delivered = fcfs_power.sum(axis=1) * DT
+    milp_delivered = milp_power.sum(axis=1) * DT
+
+    for i in range(n_evs):
+        ev_table.append([
+            str(evs["EV"].iloc[i]),
+            round(float(evs["Need_kWh"].iloc[i]), 2),
+            round(float(fcfs_delivered[i]), 2),
+            round(float(milp_delivered[i]), 2)
+        ])
+
+    table = Table(ev_table, colWidths=[100, 115, 115, 115])
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("PADDING", (0, 0), (-1, -1), 6),
+        ("ALIGN", (1, 1), (-1, -1), "CENTER")
+    ]))
+
+    story.append(table)
+    story.append(Spacer(1, 20))
+
+    # Generate actual simulation graph
+    story.append(Paragraph("4. Solar Generation vs Charging Load", styles["Heading2"]))
+
+    chart_buffer = io.BytesIO()
+
+    plt.figure(figsize=(8, 4))
+    plt.plot(hours, solar, label="Solar Available")
+    plt.plot(hours, fcfs_power.sum(axis=0), label="FCFS Load")
+    plt.plot(hours, milp_power.sum(axis=0), label="MILP Load")
+
+    plt.xlabel("Hour of Day")
+    plt.ylabel("Power (kW)")
+    plt.title("Solar vs Charging Load")
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+
+    plt.savefig(chart_buffer, format="png", dpi=150)
+    plt.close()
+
+    chart_buffer.seek(0)
+
+    story.append(Image(
+        chart_buffer,
+        width=450,
+        height=225
+    ))
+
+    story.append(Spacer(1, 15))
+
+    # Footer
+    story.append(Paragraph(
+        "Generated by Adaptive EV Charging and Power Allocation System.",
+        styles["Italic"]
+    ))
+
+    doc.build(story)
+
+    buffer.seek(0)
+    return buffer.getvalue()
+
+
+# ---------- PDF DOWNLOAD BUTTON ----------
+
+pdf_data = generate_pdf_report()
+
+st.download_button(
+    label="📄 Download PDF Simulation Report",
+    data=pdf_data,
+    file_name="EV_Charging_Simulation_Report.pdf",
+    mime="application/pdf",
+    key="pdf_report_download"
 )

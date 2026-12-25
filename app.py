@@ -231,3 +231,32 @@ if st.session_state.urgent:
     for name, power in [("FCFS", fcfs_power), ("MILP", milp_power)]:
         got = power[-1].sum() * DT
         st.write(f"{name}: {got:.1f} of 20 kWh delivered before 3 pm")
+
+# ---------- Download Simulation Report ----------
+import io
+
+report = io.BytesIO()
+
+with pd.ExcelWriter(report, engine="openpyxl") as writer:
+    # EV details
+    cars.to_excel(writer, sheet_name="EV Details", index=False)
+
+    # Simulation results
+    pd.DataFrame({
+        "FCFS": f,
+        "Priority MILP": m
+    }).to_excel(writer, sheet_name="Comparison")
+
+    # Charging power allocation
+    pd.DataFrame(
+        milp_power,
+        index=evs["EV"],
+        columns=hours
+    ).to_excel(writer, sheet_name="MILP Schedule")
+
+st.download_button(
+    label="📥 Download Simulation Report",
+    data=report.getvalue(),
+    file_name="EV_Charging_Report.xlsx",
+    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)

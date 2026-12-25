@@ -5,9 +5,9 @@ import plotly.graph_objects as go
 import pulp
 import streamlit as st
 
-st.set_page_config(page_title="EV Charging", page_icon="⚡", layout="wide")
-st.title("⚡ Adaptive EV Charging and Power Allocation")
-st.caption("SDG 7: Clean Energy | Simulation with sample data")
+st.set_page_config(page_title="IDT PROJECT", layout="wide")
+st.title(" Adaptive EV Charging and Power Allocation SYSTEM")
+st.caption("SDG 7: Clean Energy | Simulation with sample data and graphs")
 
 # ---------- Settings ----------
 n_evs = st.sidebar.slider("Number of EVs", 4, 20, 10)
@@ -132,7 +132,7 @@ c1, c2, c3, c4 = st.columns(4)
 c1.metric("Cars fully charged (MILP)", m["EVs fully charged"], border=True)
 c2.metric("Energy delivered (MILP)", f'{m["Energy delivered (kWh)"]} kWh', border=True)
 c3.metric("Solar share (MILP)", f'{m["Solar share (%)"]}%', border=True)
-c4.metric("🌱 CO₂ avoided (MILP)", f'{m["CO₂ avoided (kg)"]} kg', border=True)
+c4.metric("CO₂ avoided (MILP)", f'{m["CO₂ avoided (kg)"]} kg', border=True)
 
 st.subheader("FCFS vs Priority MILP")
 st.table(pd.DataFrame({"FCFS": f, "MILP": m}).astype(str))

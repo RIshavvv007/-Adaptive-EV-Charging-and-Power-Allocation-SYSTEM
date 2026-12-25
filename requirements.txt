@@ -1,5 +1,6 @@
-streamlit>=1.66
+streamlit
 numpy
 pandas
 plotly
-pulp<3
+pulp
+openpyxl

@@ -2,7 +2,7 @@ streamlit
 numpy
 pandas
 plotly
-pulp
+PuLP==2.9.0
 openpyxl
-reportlab
 matplotlib
+reportlab

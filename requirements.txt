@@ -4,3 +4,5 @@ pandas
 plotly
 pulp
 openpyxl
+reportlab
+matplotlib

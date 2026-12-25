@@ -195,7 +195,11 @@ def evaluate(power):
     delivered = load.sum() * DT
     solar_used = delivered - grid.sum() * DT
     full = (power.sum(axis=1) * DT >= evs["Need_kWh"] - 0.01).sum()
+    deadline_met = int(full)  # All charging variables are restricted to arrival/departure windows.
+    deadline_missed = int(n_evs - deadline_met)
     return {
+        "Deadlines met": f"{deadline_met} of {n_evs}",
+        "Deadlines missed": deadline_missed,
         "Energy delivered (kWh)": round(float(delivered), 1),
         "Grid energy (kWh)": round(float(grid.sum() * DT), 1),
         "Solar share (%)": round(float(100 * solar_used / delivered), 1) if delivered else 0,
@@ -216,6 +220,37 @@ c4.metric("CO₂ avoided (MILP)", f'{m["CO₂ avoided (kg)"]} kg', border=True)
 
 st.subheader("FCFS vs Priority MILP")
 st.table(pd.DataFrame({"FCFS": f, "MILP": m}).astype(str))
+
+# Deadline status for each EV under both schedules.
+st.subheader("Deadline completion by EV")
+deadline_rows = []
+for i in range(n_evs):
+    required = float(evs["Need_kWh"].iloc[i])
+    row = {
+        "EV": str(evs["EV"].iloc[i]),
+        "Arrival": float(evs["Arrive"].iloc[i]),
+        "Departure deadline": float(evs["Depart"].iloc[i]),
+        "Required (kWh)": round(required, 2),
+    }
+    for label, power in [("FCFS", fcfs_power), ("MILP", milp_power)]:
+        delivered_ev = float(power[i].sum() * DT)
+        complete = delivered_ev >= required - 0.01
+        completion = "—"
+        if complete:
+            energy_before = 0.0
+            for t, hour in enumerate(hours):
+                slot_power = float(power[i, t])
+                if slot_power > 1e-9 and energy_before + slot_power * DT >= required - 0.01:
+                    completion = f"{hour + max(0.0, required - energy_before) / slot_power:.2f} h"
+                    break
+                energy_before += slot_power * DT
+        row[f"{label} delivered (kWh)"] = round(delivered_ev, 2)
+        row[f"{label} completion time"] = completion
+        row[f"{label} deadline status"] = "Met" if complete else "Missed"
+    deadline_rows.append(row)
+
+st.dataframe(pd.DataFrame(deadline_rows), hide_index=True, use_container_width=True)
+st.caption("Completion time is estimated within the half-hour charging slot. A deadline is met only when the EV receives its full required energy before departure.")
 
 st.subheader("Solar vs charging load")
 fig = go.Figure()

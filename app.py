@@ -8,6 +8,7 @@ import streamlit as st
 st.set_page_config(page_title="EV Charging", page_icon="⚡", layout="wide")
 st.title("⚡ Adaptive EV Charging and Power Allocation")
 st.caption("SDG 7: Clean Energy | Simulation with sample data")
+
 # ---------- Settings ----------
 n_evs = st.sidebar.slider("Number of EVs", 4, 20, 10)
 chargers = st.sidebar.slider("Chargers", 1, 8, 4)
@@ -17,6 +18,7 @@ weather = st.sidebar.selectbox("Weather", ["Sunny", "Cloudy", "Rainy"])
 
 DT = 0.5        # each time step is half an hour
 P_MAX = 7.2     # maximum kW per charger
+CO2_PER_KWH = 0.727   # India grid average, kg CO2 per kWh (CEA v20)
 hours = np.arange(0, 24, DT)
 
 # Solar: zero at night, highest at noon
@@ -114,20 +116,23 @@ def evaluate(power):
     solar_used = delivered - grid.sum() * DT
     full = (power.sum(axis=1) * DT >= evs["Need_kWh"] - 0.01).sum()
     return {
-        "Energy delivered (kWh)": round(delivered, 1),
-        "Grid energy (kWh)": round(grid.sum() * DT, 1),
-        "Solar share (%)": round(100 * solar_used / delivered, 1) if delivered else 0,
-        "Grid cost (₹)": round((grid * price).sum() * DT),
+        "Energy delivered (kWh)": round(float(delivered), 1),
+        "Grid energy (kWh)": round(float(grid.sum() * DT), 1),
+        "Solar share (%)": round(float(100 * solar_used / delivered), 1) if delivered else 0,
+        "Grid cost (₹)": round(float((grid * price).sum() * DT)),
+        "CO₂ avoided (kg)": round(float(solar_used) * CO2_PER_KWH, 1),
         "EVs fully charged": f"{full} of {n_evs}",
     }
 
 fcfs_power = fcfs()
 milp_power = milp()
 f, m = evaluate(fcfs_power), evaluate(milp_power)
-c1, c2, c3 = st.columns(3)
+
+c1, c2, c3, c4 = st.columns(4)
 c1.metric("Cars fully charged (MILP)", m["EVs fully charged"], border=True)
 c2.metric("Energy delivered (MILP)", f'{m["Energy delivered (kWh)"]} kWh', border=True)
 c3.metric("Solar share (MILP)", f'{m["Solar share (%)"]}%', border=True)
+c4.metric("🌱 CO₂ avoided (MILP)", f'{m["CO₂ avoided (kg)"]} kg', border=True)
 
 st.subheader("FCFS vs Priority MILP")
 st.table(pd.DataFrame({"FCFS": f, "MILP": m}).astype(str))
